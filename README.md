@@ -5,7 +5,7 @@ created: 2025-10-23
 ---
 # TechNotes
 
-[[NVIDIA APEX加速训练]]
+[NVIDIA APEX](DeepLEarning/NVIDIA_APEX.md)
 
 
 
