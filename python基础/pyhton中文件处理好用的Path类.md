@@ -203,3 +203,86 @@ PurePath.with_segments(*pathsegments)
 |Path.group()|获取文件所属组名|
 |Path.chmod()|修改文件权限模式|
 |Path.lchmod()|修改符号链接自身的权限|
+
+
+# 实际使用中能用到的一些示例
+
+## 写一个logger例子
+一般用来记录操作一些信息的异常
+
+```python
+import csv
+from datetime import datetime
+from pathlib import Path
+
+class CSVLogger:
+    def __init__(self, file_path,headers = None):
+        self.p = Path(file_path+".csv")
+        if not self.p.exists():
+            self.p.parent.mkdir(parents=True,exist_ok=True)
+            if headers is None:
+                headers = ["info", "status", "message"]
+            final_headers = ["timestamp"] + headers
+            header_line = ",".join(final_headers)+"\n"
+            self.p.touch() # elegant 
+            self.p.write_text(header_line,  encoding="utf-8" )
+
+    def log(self, *data):
+        timestamp = datetime.now().isoformat(timespec="seconds")
+        # csv.writer is more robust than Path.write_text for csv
+        with self.p.open("a",newline="",encoding="utf-8") as f:
+            csv.writer(f).writerow([timestamp,*data])
+```
+
+## 写一个简单的对某个文件重命路径的方法
+```python
+
+# 文件或目录树  对写的那个文件或目录结点生效
+def move_path(source_path,dest_path):
+	# file_path  是 Path 类也可以正常执行
+    p = Path(source_path)
+    dest_path.parent.mkdir(parents=True,exist_ok=True)
+    dest_path = p.move(dest_path)
+    return dest_path
+```
+
+## 整理文件，一些目录可能杂乱，将符合某类条件的给它挪到另一个目录里,传入一个path和一个pattern，符合pattern的就传入目录，可选的是两种，一种是 复制（copy） ，一种是 移动（文件的 rename）
+
+功能暂未测试。逻辑应该没问题
+
+```python
+# 适用于将某个文件夹下，递归所有文件或目录结点，符合某种要求的文件 都提取到另一个文件中
+# 默认移动，可以选择复制
+def move_paths_by_pattern(source_dir,dest_dir,pattern,logger = True, mode: Literal["copy", "move"] = "move"):
+    """移动或者复制"""
+    source = Path(source_dir)
+    target = Path(dest_dir)
+    target.mkdir(parents=True,exist_ok=True)
+    if logger:
+        csv_logger = CSVLogger(target/f"move_log_{datetime.now().isoformat(timespec="seconds")}")
+    status = "SUCCESS"
+    message = None
+    for pattern_path in source.rglob(pattern=pattern):
+        if not pattern_path.is_file():
+            continue
+        try:
+            relative_path = pattern_path.relative_to(source_dir)
+            dest_path = target/relative_path
+            #  follow_symlinks = True  复制软链接的实际文件 ，False 创建符号链接 
+            #  python = 3.14   Path.copy()
+            if mode == "copy":
+                pattern_path.copy(target=dest_path,follow_symlinks=True)
+            elif mode == "move":
+                move_path(source_path=pattern_path,dest_path=dest_path)
+            else:
+                pass
+        except Exception as e:
+            status = "ERROR"
+            message = str(e)
+        finally:
+            if logger:
+                csv_logger.log(pattern_path, status, message)
+        
+```
+
+
