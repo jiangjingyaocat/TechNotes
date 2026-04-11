@@ -5,6 +5,7 @@ created: 2026-04-03
 ---
 参考: [pathlib --- 面向对象的文件系统路径 — Python 3.14.3 文档](https://docs.python.org/zh-cn/3/library/pathlib.html)
 
+
 之前写代码用了很多os.path路径，写得很屎，偶然间发现这个Path类，看起来使用很方便的一个类，遂学习。
 
 详细的在文档里找，在这里直接说一些实际中用到的比较多的方法。日常开发用Path(Path是PurePath的子类)。
@@ -121,6 +122,7 @@ PurePath.with_segments(*pathsegments)
 | `.suffix`     | `.gz`             | 最后一个扩展名 |
 | `.suffixes`   | `['.tar', '.gz']` | 所有扩展名   |
 | `.as_posix()` | `home/abc.tar.gz` | 统一斜杠格式  |
+|               |                   |         |
 `.tar.gz` = 先打包（.tar），再压缩（.gz）
 
 | 路径           | 版本        | `.suffix`    | `.stem`      |
@@ -197,12 +199,12 @@ PurePath.with_segments(*pathsegments)
 | Path.unlink()    | 删除文件或符号链接         |
 | Path.rmdir()     | 删除空目录             |
 
-|方法|说明|
-|---|---|
-|Path.owner()|获取文件所有者用户名|
-|Path.group()|获取文件所属组名|
-|Path.chmod()|修改文件权限模式|
-|Path.lchmod()|修改符号链接自身的权限|
+| 方法            | 说明          |
+| ------------- | ----------- |
+| Path.owner()  | 获取文件所有者用户名  |
+| Path.group()  | 获取文件所属组名    |
+| Path.chmod()  | 修改文件权限模式    |
+| Path.lchmod() | 修改符号链接自身的权限 |
 
 
 # 实际使用中能用到的一些示例
@@ -217,71 +219,69 @@ from pathlib import Path
 
 class CSVLogger:
     def __init__(self, file_path,headers = None):
-        self.p = Path(file_path+".csv")
-        if not self.p.exists():
-            self.p.parent.mkdir(parents=True,exist_ok=True)
+        self.log_path = Path(file_path).with_suffix(".csv")
+        if not self.log_path.exists():
+            self.log_path.parent.mkdir(parents=True,exist_ok=True)
             if headers is None:
                 headers = ["info", "status", "message"]
             final_headers = ["timestamp"] + headers
             header_line = ",".join(final_headers)+"\n"
-            self.p.touch() # elegant 
-            self.p.write_text(header_line,  encoding="utf-8" )
+            self.log_path.touch() # elegant 
+            self.log_path.write_text(header_line,  encoding="utf-8" )
 
     def log(self, *data):
         timestamp = datetime.now().isoformat(timespec="seconds")
         # csv.writer is more robust than Path.write_text for csv
-        with self.p.open("a",newline="",encoding="utf-8") as f:
+        with self.log_path.open("a",newline="",encoding="utf-8") as f:
             csv.writer(f).writerow([timestamp,*data])
 ```
 
 ## 写一个简单的对某个文件重命路径的方法
+注意： move 和 rename 的区别是 move可以跨磁盘rename不行。
+但destpath是sourcpath的parent结点时会报错，rename不会
 ```python
-
-# 文件或目录树  对写的那个文件或目录结点生效
 def move_path(source_path,dest_path):
-	# file_path  是 Path 类也可以正常执行
+	# file_path  str | Path   path node
     p = Path(source_path)
     dest_path.parent.mkdir(parents=True,exist_ok=True)
+    # move can move between difference disk but if dest_path is source_path parent，move will fail，rename is better
     dest_path = p.move(dest_path)
+    return dest_path
+def rename_path(source_path,dest_path):
+    p = Path(source_path)
+    dest_path.parent.mkdir(parents=True,exist_ok=True)
+    dest_path = p.rename(dest_path)
     return dest_path
 ```
 
-## 整理文件，一些目录可能杂乱，将符合某类条件的给它挪到另一个目录里,传入一个path和一个pattern，符合pattern的就传入目录，可选的是两种，一种是 复制（copy） ，一种是 移动（文件的 rename）
+## 对文件进行一些操作并记录状况
 
-功能暂未测试。逻辑应该没问题
+将符合某类条件的给它挪到另一个目录里,传入一个path和一个pattern，符合pattern的就传入目录，可选的是两种，一种是 复制（copy） ，一种是 移动（文件的 rename）
 
 ```python
-# 适用于将某个文件夹下，递归所有文件或目录结点，符合某种要求的文件 都提取到另一个文件中
-# 默认移动，可以选择复制
 def move_paths_by_pattern(source_dir,dest_dir,pattern,logger = True, mode: Literal["copy", "move"] = "move"):
     """移动或者复制"""
-    source = Path(source_dir)
-    target = Path(dest_dir)
-    target.mkdir(parents=True,exist_ok=True)
-    if logger:
-        csv_logger = CSVLogger(target/f"move_log_{datetime.now().isoformat(timespec="seconds")}")
-    status = "SUCCESS"
-    message = None
     for pattern_path in source.rglob(pattern=pattern):
         if not pattern_path.is_file():
             continue
-        try:
-            relative_path = pattern_path.relative_to(source_dir)
-            dest_path = target/relative_path
+        try:            
             #  follow_symlinks = True  复制软链接的实际文件 ，False 创建符号链接 
             #  python = 3.14   Path.copy()
-            if mode == "copy":
+            case "copy":
                 pattern_path.copy(target=dest_path,follow_symlinks=True)
-            elif mode == "move":
-                move_path(source_path=pattern_path,dest_path=dest_path)
-            else:
+            case _:
                 pass
         except Exception as e:
             status = "ERROR"
             message = str(e)
         finally:
             if logger:
-                csv_logger.log(pattern_path, status, message)
+                logger.log(pattern_path, status, message)
+    if not logger:
+        # delete  by unlink
+        logger.log_path.unlink()
+        return None
+    return logger.log_path
         
 ```
 
